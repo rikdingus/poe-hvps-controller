@@ -54,22 +54,22 @@ HV Feedback ──► [TLV9002 Buffer] ──► [1kΩ R3/R4] ──┬──►
 
 **Circuit Notes:**
 - The **TLV9002** op-amp provides high-impedance unity-gain buffering, preventing the ESP32's ADC sample-and-hold capacitor from loading the external HV divider.
-- The **1kΩ series resistor** (R3/R4) limits fault current to <3.3mA during a clamp event.
-- The **PESD5V0S2BT TVS diode** clamps transients above 3.3V to ground, protecting the ESP32 ADC inputs (absolute max 3.6V).
-- Together, R3 + TVS provide a worst-case clamping response of <1ns.
+- The **1kΩ series resistor** (R3/R4) limits current in proportion to the fault voltage: about 0.1A at 100V and 3A at 3000V. It does **not** protect against a short to high voltage. The HV divider itself must rule that out.
+- The **PESD5V0S2BT TVS diode** does **not** clamp at 3.3V. Its stand-off voltage is 5V, breakdown starts between 5.5V and 9.5V, and it reaches 14V at 12A. It handles ESD, but the ESP32 ADC inputs (absolute max 3.6V) and the 3.3V op-amp need an extra clamp.
+- **OPEN, decide before drawing the schematic:** (1) which clamp keeps the inputs below 3.6V, for example Schottky diodes to 3.3V and GND, and (2) where R3/R4 and the clamp go. The drawing above has them after the TLV9002, the [design guide](hardware_design_guide.md) before it. After it, the op-amp input is unprotected.
 
 ## Available GPIOs (Free for Future Expansion)
 
-The following GPIOs are available on the ESP32-POE-ISO-IND expansion header and are not used by the baseboard or the Ethernet PHY:
+The following GPIOs are on the ESP32-POE-ISO-IND expansion header and are not used by the Ethernet PHY. Pins marked **In use** are taken by the firmware:
 
 | Pin | Notes |
 | :--- | :--- |
 | **GPIO 2** | Connected to on-board LED (active LOW). Can be repurposed. |
 | **GPIO 4** | Free. Also usable as ADC2_CH0 (not recommended with WiFi). |
 | **GPIO 5** | Free. Has internal pull-up. |
-| **GPIO 14** | Free. ADC2_CH6. |
-| **GPIO 15** | Free. ADC2_CH3. Directly adjacent to GPIO 14 on header. |
+| **GPIO 14** | **In use:** pulse counter channel 1 (`PULSE_PIN_1`). |
+| **GPIO 15** | **In use:** pulse counter channel 2 (`PULSE_PIN_2`). |
 | **GPIO 34** | Input-only. ADC1_CH6. Good for additional analog sensing. |
-| **GPIO 35** | Input-only. ADC1_CH7. Good for additional analog sensing. |
+| **GPIO 35** | **In use:** battery voltage (`BATTERY_PIN`). Input-only. |
 | **GPIO 36 (VP)** | Input-only. ADC1_CH0. No internal pull-up. |
-| **GPIO 39 (VN)** | Input-only. ADC1_CH3. No internal pull-up. |
+| **GPIO 39 (VN)** | **In use:** external power sense (`POWER_SENSE`). Input-only. |
