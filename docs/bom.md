@@ -25,7 +25,7 @@
 | **Bypass Cap** | C2 | 1 | 100nF | 0603 | INA226 VS decoupling |
 | **Bypass Cap** | C3 | 1 | 100nF | 0603 | TLV9002 VCC decoupling |
 | **Bulk Cap** | C4 | 1 | 10µF | 0805 | Main 3.3V rail bulk capacitor |
-| **ESD Clamp** | D1, D2 | 2 | PESD5V0S2BT | SOT-23 | TVS diodes on ADC feedback inputs (clamp to 3.3V) |
+| **ESD Clamp** | D1, D2 | 2 | PESD5V0S2BT | SOT-23 | TVS diodes on ADC feedback inputs (ESD only, does **not** clamp to 3.3V, see note 5) |
 
 ## Connectors
 
@@ -44,9 +44,9 @@
 
 4. **TLV9002 (U3)**: Dual rail-to-rail input/output precision op-amp configured as a unity-gain buffer on each HV feedback channel. Prevents the ESP32's ADC sample-and-hold circuitry from loading the external HV resistive divider. Input impedance >10GΩ.
 
-5. **PESD5V0S2BT (D1, D2)**: Bidirectional TVS diodes in SOT-23 package. Clamping voltage is 5V (well above 3.3V operating range but below the ESP32 ADC absolute maximum of 3.6V when combined with the 1kΩ series resistor). Response time <1ns.
+5. **PESD5V0S2BT (D1, D2)**: Bidirectional TVS diodes in SOT-23 package, for ESD. Stand-off voltage 5V, breakdown 5.5V to 9.5V, 14V at 12A. That is above the ESP32 ADC absolute maximum of 3.6V, so these inputs need an extra clamp. **OPEN**, see [pinout.md](pinout.md).
 
-6. **R3/R4 (1kΩ series)**: Limit current into the TVS/ADC during a fault event. Even if the feedback line is shorted to a high voltage, the current through the TVS clamp is limited to approximately 3.3mA — well within safe limits for both the TVS diode and the ESP32 GPIO.
+6. **R3/R4 (1kΩ series)**: Limit current in proportion to the fault voltage: 3.3mA at 3.3V, but 3A at 3000V. They do **not** protect against a short from the feedback line to high voltage.
 
 7. **C1–C3 (100nF bypass)**: Standard 100nF ceramic bypass capacitors placed as close as physically possible to each IC's power pins. Essential for suppressing high-frequency noise and preventing I2C glitches.
 
