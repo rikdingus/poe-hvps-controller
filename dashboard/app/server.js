@@ -20,10 +20,12 @@ import {
     setGlobalEmergencyStop,
     getLimitsForNode,
     emergencyShutdown,
+    setSafetyLimits,
     fetchWithDigest,
     parseSwosResponse,
     setPoeState,
 } from './safety_guardian.js';
+import { isDemoMode } from './demo_mode.js';
 import { mapStatusToNode, buildOfflineNode } from './node_mapper.js';
 import { synthDemoStatus, synthDemoInfra, synthDemoPoe } from './demo_fixture.js';
 
@@ -32,7 +34,8 @@ const PORT = Number(process.env.PORT) || 3000;
 
 // DEMO_MODE: synthesize telemetry instead of doing real fetch/SNMP/MQTT I/O.
 // Default is OFF -- the real hardware path is completely unchanged.
-const DEMO_MODE = process.env.DEMO_MODE === 'true';
+// Any value other than true/false stops the server here.
+const DEMO_MODE = isDemoMode();
 
 // Initialize Loggers
 initLogger();
@@ -491,6 +494,7 @@ app.get('/api/safety-status', async (req, res) => {
     const nodes = JSON.parse(rawNodes);
     const limits = nodes.map(n => ({ name: n.name, ...getLimitsForNode(n.name) }));
     res.json({
+      demo_mode: DEMO_MODE,
       global_emergency_stop: isGlobalEmergencyStop(),
       limits,
       default_limits: config.default_limits,
@@ -507,21 +511,9 @@ app.post('/api/safety-limits', requireBearer, async (req, res) => {
     if (!default_limits || !channel_overrides) {
       return res.status(400).json({ error: 'Missing default_limits or channel_overrides' });
     }
-    const safetyConfigPath = path.join(path.resolve(), '../config/safety_limits.json');
-    
-    // Read current config to preserve global_emergency_stop
-    const currentRaw = await fs.readFile(safetyConfigPath, 'utf-8');
-    const currentConfig = JSON.parse(currentRaw);
-    
-    const newConfig = {
-      global_emergency_stop: currentConfig.global_emergency_stop,
-      default_limits,
-      channel_overrides
-    };
-    
-    await fs.writeFile(safetyConfigPath, JSON.stringify(newConfig, null, 2));
-    await loadSafetyConfig(); // reload into memory
-    res.json({ success: true, config: newConfig });
+    // Preserves global_emergency_stop; DEMO_MODE keeps the change in memory.
+    const config = await setSafetyLimits({ default_limits, channel_overrides });
+    res.json({ success: true, config });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

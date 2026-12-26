@@ -20,6 +20,8 @@
 //    getLimitsForNode(name)           -> { max_hv_volts, max_poe_current_amps, ... }
 //    isGlobalEmergencyStop()          -> boolean
 //    setGlobalEmergencyStop(v, why?)  -> Promise<boolean>   (persists)
+//    setSafetyLimits(limits)          -> Promise<config>    (persists)
+//    In DEMO_MODE 'persists' means: in memory only, never on disk.
 //    emergencyShutdown(nodeId, why?)  -> Promise<{ok,nodeId,reason,error?}>
 //    checkSafety(nodeData)            -> Promise<{violations:[]}>
 //    _setShutdownForTesting(fn)       -> for tests only
@@ -29,6 +31,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import fetch from 'node-fetch';
+import { isDemoMode } from './demo_mode.js';
 
 const MIKROTIK_IP          = process.env.MIKROTIK_IP          || '192.168.88.1';
 const SNMP_COMMUNITY_WRITE = process.env.SNMP_COMMUNITY_WRITE || 'private';
@@ -85,16 +88,31 @@ export function isGlobalEmergencyStop() {
 export async function setGlobalEmergencyStop(value, reason = 'manual') {
     if (!_config) await loadSafetyConfig();
     _config.global_emergency_stop = !!value;
-    await fs.writeFile(SAFETY_CONFIG_PATH, JSON.stringify(_config, null, 2) + '\n');
-    _configMtimeMs = (await fs.stat(SAFETY_CONFIG_PATH)).mtimeMs;
+    await saveConfig(_config);
     console.error(`[GUARDIAN] global_emergency_stop set to ${value} (reason: ${reason})`);
     return _config.global_emergency_stop;
 }
 
+// --- Persisting changes --------------------------------------------
+// safety_limits.json also guards the real hardware. A demo must never leave
+// a raised limit or a released e-stop behind for the next production run.
+async function saveConfig(config) {
+    if (isDemoMode()) return;
+    await fs.writeFile(SAFETY_CONFIG_PATH, JSON.stringify(config, null, 2) + '\n');
+    _configMtimeMs = (await fs.stat(SAFETY_CONFIG_PATH)).mtimeMs;
+}
+
+export async function setSafetyLimits({ default_limits, channel_overrides }) {
+    await loadSafetyConfig();
+    const next = { ..._config, default_limits, channel_overrides };
+    await saveConfig(next);
+    _config = next;
+    return _config;
+}
+
 // --- SwOS HTTP PoE Control Helpers ----------------------------------
 const getNodesConfigPath = () => {
-    const isDemo = process.env.DEMO_MODE === 'true';
-    if (isDemo) {
+    if (isDemoMode()) {
         return process.env.DEMO_NODES_CONFIG
             ? path.resolve(process.cwd(), process.env.DEMO_NODES_CONFIG)
             : path.resolve(process.cwd(), '../config/nodes.demo.json');
@@ -214,7 +232,7 @@ export async function getPoePortForNode(nodeId) {
 export const virtualPoePorts = {};
 
 export async function setPoeState(port, state) {
-    if (process.env.DEMO_MODE === 'true') {
+    if (isDemoMode()) {
         virtualPoePorts[port] = state;
         console.log(`[DEMO_MODE] Mocking setPoeState: port ${port} set to ${state}`);
         return;

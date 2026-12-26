@@ -86,6 +86,7 @@ export default function App() {
   const [estopError,        setEstopError]        = useState(null);
   const [view,              setView]              = useState('dashboard');
   const [darkMode,          setDarkMode]          = useState(true);
+  const [demoMode,          setDemoMode]          = useState(false);
 
   const fetchDownsampledHistory = useCallback(async () => {
     try {
@@ -104,6 +105,21 @@ export default function App() {
     const interval = setInterval(fetchDownsampledHistory, 30000); // refresh every 30 seconds
     return () => clearInterval(interval);
   }, [fetchDownsampledHistory]);
+
+  // Keep asking: the server can be restarted in another mode while this page stays open.
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const res = await fetch('/api/safety-status');
+        if (res.ok) setDemoMode((await res.json()).demo_mode === true);
+      } catch (e) {
+        console.error('Failed to fetch safety status:', e);
+      }
+    };
+    check();
+    const interval = setInterval(check, 5000);
+    return () => clearInterval(interval);
+  }, []);
 
   const handleEmergencyStop = useCallback(async () => {
     setEStopPending(true);
@@ -198,6 +214,11 @@ export default function App() {
 
   return (
     <div className={`min-h-screen transition-colors duration-300 ${darkMode ? 'bg-[#0d0e12] text-[#e3e5eb]' : 'bg-[#f8f9fa] text-[#1d1d1b]'}`}>
+      {demoMode && (
+        <div role="status" className="sticky top-0 z-[60] bg-[#be2c2e] text-white text-center text-sm font-black uppercase tracking-widest px-4 py-3">
+          Demo mode — simulated data. Safety cuts and e-stop do not reach real hardware.
+        </div>
+      )}
       <header className={`${darkMode ? 'bg-[#151722] border-b border-[#222533]' : 'bg-white border-b border-[#e5e5e5]'} px-12 py-8 mb-12 shadow-sm transition-colors duration-300`}>
         <div className="max-w-[1700px] mx-auto flex justify-between items-end">
           <div className="flex items-center gap-8">

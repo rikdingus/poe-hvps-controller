@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import dgram from 'node:dgram';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -27,8 +28,12 @@ process.env.SAFETY_CONFIG = safetyConfig;
 process.env.DEMO_MODE = 'true';
 process.env.DEMO_NODES_CONFIG = demoNodes;
 process.env.NODES_CONFIG = productionNodes;
+// The guardian reads this once at import. Never let a failing test reach a real switch.
+process.env.MIKROTIK_IP = '127.0.0.1';
 
 const guardian = await import('./safety_guardian.js');
+const { isDemoMode } = await import('./demo_mode.js');
+const readConfig = async () => JSON.parse(await fs.readFile(safetyConfig, 'utf-8'));
 
 test('DEMO_MODE isolates PoE writes and node configuration', async (t) => {
     const requests = [];
@@ -68,4 +73,57 @@ test('DEMO_MODE isolates PoE writes and node configuration', async (t) => {
         'production mode must keep using NODES_CONFIG'
     );
     process.env.DEMO_MODE = 'true';
+});
+
+test('DEMO_MODE isolates the default SNMP route too', async (t) => {
+    const packets = [];
+    t.mock.method(dgram.Socket.prototype, 'send', (...args) => {
+        packets.push(args);
+        const done = args.at(-1);
+        if (typeof done === 'function') done(new Error('blocked by test'));
+    });
+    const previous = process.env.POE_CONTROL_METHOD;
+    delete process.env.POE_CONTROL_METHOD;
+    t.after(() => { process.env.POE_CONTROL_METHOD = previous; process.env.DEMO_MODE = 'true'; });
+
+    await guardian.setPoeState(7, 0);
+    await guardian.setPoeState(7, 1);
+    assert.equal((await guardian.emergencyShutdown(7, 'demo regression test')).ok, true);
+    assert.equal(packets.length, 0, 'demo mode must not send SNMP packets');
+
+    // Proves that the check above can fail: production does send a packet.
+    process.env.DEMO_MODE = 'false';
+    await assert.rejects(guardian.setPoeState(7, 0));
+    assert.ok(packets.length > 0, 'production mode must use SNMP by default');
+});
+
+test('DEMO_MODE never changes safety_limits.json', async (t) => {
+    t.after(() => { process.env.DEMO_MODE = 'true'; });
+    const limits = { default_limits: { max_hv_volts: 2900 }, channel_overrides: {} };
+    const before = await fs.readFile(safetyConfig, 'utf-8');
+    await guardian.loadSafetyConfig(true);
+
+    await guardian.setSafetyLimits(limits);
+    await guardian.setGlobalEmergencyStop(true, 'demo regression test');
+    await guardian.loadSafetyConfig();
+    assert.equal(guardian.getLimitsForNode('HVPS-07').max_hv_volts, 2900, 'the demo itself uses the new limit');
+    assert.equal(guardian.isGlobalEmergencyStop(), true);
+    assert.equal(await fs.readFile(safetyConfig, 'utf-8'), before);
+
+    process.env.DEMO_MODE = 'false';
+    await guardian.loadSafetyConfig(true);
+    assert.equal(guardian.getLimitsForNode('HVPS-07').max_hv_volts, 2500, 'production still has the real limit');
+    await guardian.setGlobalEmergencyStop(true, 'demo regression test');
+    await guardian.setSafetyLimits(limits);
+    assert.deepEqual(await readConfig(), { global_emergency_stop: true, ...limits }, 'production does save, and keeps the e-stop');
+});
+
+test('DEMO_MODE accepts only true or false', (t) => {
+    t.after(() => { process.env.DEMO_MODE = 'true'; });
+    const mode = (value) => { process.env.DEMO_MODE = value; return isDemoMode(); };
+    for (const value of ['true', 'TRUE', ' True ']) assert.equal(mode(value), true, value);
+    for (const value of ['false', 'FALSE', '']) assert.equal(mode(value), false, value);
+    for (const value of ['1', '0', 'yes', 'ture']) assert.throws(() => mode(value), /Refusing to start/, value);
+    delete process.env.DEMO_MODE;
+    assert.equal(isDemoMode(), false);
 });

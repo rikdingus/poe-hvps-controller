@@ -1,7 +1,9 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { isDemoMode } from './demo_mode.js';
 
-const LOG_DIR = path.join(process.cwd(), 'logs');
+// Synthetic demo telemetry must not end up in the real measurement logs.
+const LOG_DIR = path.join(process.cwd(), 'logs', isDemoMode() ? 'demo' : '');
 const TELEMETRY_FILE = path.join(LOG_DIR, `telemetry_${new Date().toISOString().split('T')[0]}.csv`);
 const DOWNSAMPLED_FILE = path.join(LOG_DIR, 'history_downsampled.csv');
 
