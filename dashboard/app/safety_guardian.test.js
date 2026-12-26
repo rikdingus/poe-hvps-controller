@@ -15,6 +15,7 @@ import path from 'node:path';
 const TMP = await fs.mkdtemp(path.join(os.tmpdir(), 'guardian-'));
 const CFG = path.join(TMP, 'safety_limits.json');
 process.env.SAFETY_CONFIG = CFG;
+process.env.DEMO_MODE = 'false';
 
 let testMtime = Date.now();
 async function writeConfig(obj) {

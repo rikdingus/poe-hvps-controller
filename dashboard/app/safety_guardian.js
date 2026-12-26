@@ -93,9 +93,14 @@ export async function setGlobalEmergencyStop(value, reason = 'manual') {
 
 // --- SwOS HTTP PoE Control Helpers ----------------------------------
 const getNodesConfigPath = () => {
-    if (process.env.NODES_CONFIG) return process.env.NODES_CONFIG;
     const isDemo = process.env.DEMO_MODE === 'true';
-    return path.resolve(process.cwd(), isDemo ? '../config/nodes.demo.json' : '../config/nodes.json');
+    if (isDemo) {
+        return process.env.DEMO_NODES_CONFIG
+            ? path.resolve(process.cwd(), process.env.DEMO_NODES_CONFIG)
+            : path.resolve(process.cwd(), '../config/nodes.demo.json');
+    }
+    if (process.env.NODES_CONFIG) return process.env.NODES_CONFIG;
+    return path.resolve(process.cwd(), '../config/nodes.json');
 };
 
 let _cachedAuth = null;

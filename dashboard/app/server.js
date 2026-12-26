@@ -146,7 +146,9 @@ function requireBearer(req, res, next) {
 
 
 // Paths to configurations
-const NODES_CONFIG   = process.env.NODES_CONFIG || (DEMO_MODE ? '../config/nodes.demo.json' : '../config/nodes.json');
+const NODES_CONFIG   = DEMO_MODE
+  ? (process.env.DEMO_NODES_CONFIG || '../config/nodes.demo.json')
+  : (process.env.NODES_CONFIG || '../config/nodes.json');
 const CREDITS_CONFIG = '../config/ai_credits.json';
 
 let nodeCache      = {};
@@ -169,7 +171,8 @@ const createSnmpSession = () => {
     backoff: 1.5
   });
 };
-createSnmpSession();
+// Demo mode must not initialize router networking.
+if (!DEMO_MODE) createSnmpSession();
 
 const pollInfra = () => {
   if (DEMO_MODE) {

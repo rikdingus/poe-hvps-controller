@@ -1,21 +1,19 @@
 // =====================================================================
 //  demo_fixture.js -- Project Korstmos
 //
-//  Pure, side-effect-free generators for DEMO_MODE (see server.js).
-//  Used ONLY when process.env.DEMO_MODE === 'true'; the real fetch/SNMP/
-//  MQTT path in server.js is untouched and these functions are never
-//  imported into that code path otherwise.
+//  Demo telemetry generators for DEMO_MODE (see server.js).
+//  Used only when process.env.DEMO_MODE === 'true'; these functions do not
+//  perform network I/O themselves. virtualPoePorts is the in-memory state
+//  maintained by safety_guardian.js.
 //
 //  Output shapes deliberately mirror what node_mapper.mapStatusToNode()
 //  expects as firmware /status input (synthDemoStatus), and what
 //  pollInfra/pollPoePorts build for infraCache/poeCache -- see server.js.
 //
-//  Does NOT touch safety_guardian.js or safety_limits.json. HVPS-07 is
-//  synthesized to sit just above its existing 1000V channel_overrides
-//  limit (dashboard/config/safety_limits.json) purely as telemetry, so
-//  the existing safety UI/logic renders a real violation state without
-//  any change to the cut logic itself -- see safety-cut-path-proposal.md
-//  for that separate (already-drafted) effort.
+//  HVPS-07 is synthesized to sit just above its existing 1000V
+//  channel_overrides limit (dashboard/config/safety_limits.json). The
+//  guardian cut path is mocked in DEMO_MODE, so only virtual telemetry and
+//  virtual port state change; hardware power state is never changed.
 // =====================================================================
 
 import { virtualPoePorts } from './safety_guardian.js';
