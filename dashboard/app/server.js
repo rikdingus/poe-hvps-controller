@@ -20,10 +20,12 @@ import {
     setGlobalEmergencyStop,
     getLimitsForNode,
     emergencyShutdown,
+    setSafetyLimits,
     fetchWithDigest,
     parseSwosResponse,
     setPoeState,
 } from './safety_guardian.js';
+import { isDemoMode } from './demo_mode.js';
 import { mapStatusToNode, buildOfflineNode } from './node_mapper.js';
 import { synthDemoStatus, synthDemoInfra, synthDemoPoe } from './demo_fixture.js';
 
@@ -32,7 +34,8 @@ const PORT = Number(process.env.PORT) || 3000;
 
 // DEMO_MODE: synthesize telemetry instead of doing real fetch/SNMP/MQTT I/O.
 // Default is OFF -- the real hardware path is completely unchanged.
-const DEMO_MODE = process.env.DEMO_MODE === 'true';
+// Any value other than true/false stops the server here.
+const DEMO_MODE = isDemoMode();
 
 // Initialize Loggers
 initLogger();
@@ -84,6 +87,7 @@ const mqttClient = DEMO_MODE
 
 if (DEMO_MODE) {
   console.log('[MQTT] DEMO_MODE -- broker connection disabled, publishes are no-ops');
+  console.warn('[GUARDIAN] DEMO_MODE -- PoE cut path is MOCKED (virtual ports only, NO hardware writes). Never run production with DEMO_MODE=true.');
 }
 
 mqttClient.on('connect', () => {
@@ -136,6 +140,7 @@ function requireBearer(req, res, next) {
   const header = req.get('authorization') || '';
   const m = /^Bearer\s+(.+)$/i.exec(header);
   if (!m) return res.status(401).json({ error: 'missing or malformed Authorization header' });
+  
   if (!_safeCompare(m[1], DASHBOARD_API_TOKEN)) {
     return res.status(403).json({ error: 'invalid bearer token' });
   }
@@ -144,7 +149,9 @@ function requireBearer(req, res, next) {
 
 
 // Paths to configurations
-const NODES_CONFIG   = process.env.NODES_CONFIG || (DEMO_MODE ? '../config/nodes.demo.json' : '../config/nodes.json');
+const NODES_CONFIG   = DEMO_MODE
+  ? (process.env.DEMO_NODES_CONFIG || '../config/nodes.demo.json')
+  : (process.env.NODES_CONFIG || '../config/nodes.json');
 const CREDITS_CONFIG = '../config/ai_credits.json';
 
 let nodeCache      = {};
@@ -167,7 +174,8 @@ const createSnmpSession = () => {
     backoff: 1.5
   });
 };
-createSnmpSession();
+// Demo mode must not initialize router networking.
+if (!DEMO_MODE) createSnmpSession();
 
 const pollInfra = () => {
   if (DEMO_MODE) {
@@ -304,6 +312,9 @@ const pollDetectors = async () => {
 
         if (DEMO_MODE) {
           rawStatus = synthDemoStatus(node);
+          if (!rawStatus) {
+            mapped = buildOfflineNode(node, 'offline', 'PoE power cut');
+          }
         } else {
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), 1500);
@@ -483,6 +494,7 @@ app.get('/api/safety-status', async (req, res) => {
     const nodes = JSON.parse(rawNodes);
     const limits = nodes.map(n => ({ name: n.name, ...getLimitsForNode(n.name) }));
     res.json({
+      demo_mode: DEMO_MODE,
       global_emergency_stop: isGlobalEmergencyStop(),
       limits,
       default_limits: config.default_limits,
@@ -499,21 +511,9 @@ app.post('/api/safety-limits', requireBearer, async (req, res) => {
     if (!default_limits || !channel_overrides) {
       return res.status(400).json({ error: 'Missing default_limits or channel_overrides' });
     }
-    const safetyConfigPath = path.join(path.resolve(), '../config/safety_limits.json');
-    
-    // Read current config to preserve global_emergency_stop
-    const currentRaw = await fs.readFile(safetyConfigPath, 'utf-8');
-    const currentConfig = JSON.parse(currentRaw);
-    
-    const newConfig = {
-      global_emergency_stop: currentConfig.global_emergency_stop,
-      default_limits,
-      channel_overrides
-    };
-    
-    await fs.writeFile(safetyConfigPath, JSON.stringify(newConfig, null, 2));
-    await loadSafetyConfig(); // reload into memory
-    res.json({ success: true, config: newConfig });
+    // Preserves global_emergency_stop; DEMO_MODE keeps the change in memory.
+    const config = await setSafetyLimits({ default_limits, channel_overrides });
+    res.json({ success: true, config });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
