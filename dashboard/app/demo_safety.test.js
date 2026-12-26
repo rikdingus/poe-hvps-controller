@@ -118,6 +118,24 @@ test('DEMO_MODE never changes safety_limits.json', async (t) => {
     assert.deepEqual(await readConfig(), { global_emergency_stop: true, ...limits }, 'production does save, and keeps the e-stop');
 });
 
+test('an e-stop during a limits save or reload is never lost', async (t) => {
+    t.after(() => { process.env.DEMO_MODE = 'true'; });
+    process.env.DEMO_MODE = 'false';
+    const wait = (n) => n ? new Promise(resolve => setTimeout(resolve, n / 10)) : null;
+    for (let i = 0; i < 40; i++) {
+        await guardian.setGlobalEmergencyStop(false, 'race test');
+        const limits = { default_limits: { max_hv_volts: 1000 + i }, channel_overrides: {} };
+        const saving = guardian.setSafetyLimits(limits);
+        const reload = guardian.loadSafetyConfig(true);
+        await wait(i % 20);
+        const stop = guardian.setGlobalEmergencyStop(true, 'race test');
+        assert.equal(guardian.isGlobalEmergencyStop(), true, 'takes effect right away');
+        await Promise.all([saving, reload, stop, guardian.loadSafetyConfig(true)]);
+        assert.equal(guardian.isGlobalEmergencyStop(), true);
+        assert.deepEqual(await readConfig(), { global_emergency_stop: true, ...limits });
+    }
+});
+
 test('DEMO_MODE accepts only true or false', (t) => {
     t.after(() => { process.env.DEMO_MODE = 'true'; });
     const mode = (value) => { process.env.DEMO_MODE = value; return isDemoMode(); };
